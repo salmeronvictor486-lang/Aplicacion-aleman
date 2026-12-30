@@ -26,6 +26,7 @@ Y después `http://localhost:8000`. También funciona en cualquier alojamiento e
 | `audio/` | Un MP3 por unidad e `indice.js`, que dice en qué byte empieza cada frase |
 | `herramientas/` | Generación del audio |
 | `pruebas/` | Comprobaciones automáticas |
+| `.nojekyll` | Hace que GitHub Pages sirva los archivos tal cual |
 
 ## Formato del curso
 
