@@ -10,7 +10,7 @@ Necesita un servidor web (los navegadores no dejan leer el audio abriendo el arc
 python3 -m http.server 8000
 ```
 
-Y después `http://localhost:8000`. También funciona en cualquier alojamiento estático.
+Y después `http://localhost:8000`. También funciona en cualquier alojamiento estático, sin compilar nada. En GitHub Pages: Settings → Pages → Deploy from a branch → carpeta `/ (root)`.
 
 **Dónde se guarda el progreso.** Publicada como artifact de Claude, en la cuenta de Claude de cada persona, de forma privada. En cualquier otro sitio, en el navegador; desde Perfil se puede exportar e importar una copia.
 

@@ -473,7 +473,7 @@ function arranca(d) {
   pinta(); if (S.perfil && vista === 'camino') irAqui();
   const g = d?.ses ? d : lee(CLAVE + '-ses');                             // lección a medias: se retoma
   if (S.perfil && g?.ses && !g.ses.fin && (d?.ses || Date.now() - g.cuando < 36e5)) { SES = g.ses; previo = LOGROS.map(x => x[3]()); reanuda(); }
-  conecta();
+  conecta(); if (!window.claude) navigator.storage?.persist?.().catch(() => {});   // que el navegador no borre el progreso
   setTimeout(() => { if (nube.estado === 'conectando') { tardon = true; if (!S.perfil) pinta(); } }, 10000);
 }
 const hot = window.claude?.hot;
