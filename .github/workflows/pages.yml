@@ -22,6 +22,8 @@ jobs:
       - run: |
           mkdir _web
           cp -r index.html *.js *.css curso audio _web/
+          sed -i -E "s#(src|href)=\"([a-z0-9/]+\.(js|css))\"#\1=\"\2?v=${GITHUB_SHA::8}\"#" _web/index.html
+          test "$(grep -c "?v=${GITHUB_SHA::8}" _web/index.html)" -ge 9
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

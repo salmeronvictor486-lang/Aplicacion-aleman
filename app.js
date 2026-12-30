@@ -63,7 +63,9 @@ function pintaEstado() { const e = $('#est'); if (e) e.textContent = ESTADOS[nub
 /* ================= Audio ================= */
 const voz = new Audio(), packs = {}; let turno = 0, urlVieja = '', avisoAudio = false;
 voz.preservesPitch = true;
-const pack = n => packs[n] ||= fetch(`audio/u${String(n).padStart(2, '0')}.mp3`).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).catch(e => { delete packs[n]; throw e; });
+/* En la web cada archivo lleva ?v=versión, para que nunca se mezcle el audio viejo con el índice nuevo */
+const VER = (document.currentScript?.src.match(/\?v=\w+$/) || [''])[0];
+const pack = n => packs[n] ||= fetch(`audio/u${String(n).padStart(2, '0')}.mp3${VER}`).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).catch(e => { delete packs[n]; throw e; });
 /* Quién mueve la boca y qué palabras se iluminan */
 function hablante(clave, texto) {
   if (/^[~!]/.test(clave)) return [$('.inter .mm') || $('#dlg[open] .mm') || $('#pie .mm') || $('#ej .mm') || (SES ? null : $('.guia-m .mm') || $('.dib .mm') || $('.gran .mm')), []];
