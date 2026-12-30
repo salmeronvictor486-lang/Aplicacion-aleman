@@ -21,7 +21,7 @@ jobs:
       - run: node pruebas/prueba.js
       - run: |
           mkdir _web
-          cp -r index.html app.js motor.js dibujos.js curso audio _web/
+          cp -r index.html *.js *.css curso audio _web/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

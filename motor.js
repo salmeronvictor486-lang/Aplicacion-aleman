@@ -39,7 +39,7 @@ const Motor = (() => {
       u.voc.forEach(v => v.u = u.n);
       unidades.push(u);
     }
-    const c = { unidades, pal: new Map(), lex: new Set(), medio: new Set() };
+    const c = { unidades, pal: new Map(), lex: new Set(), medio: new Set(), formas: new Map() };
     for (const u of unidades) {
       for (const v of u.voc) if (!c.pal.has(v.de)) c.pal.set(v.de, v);
       const frases = [...u.fra.flatMap(f => [...f.de, f.es]), ...u.hue.flatMap(h => [h.full, h.es]), ...u.dia.lineas.flatMap(d => [d.de, d.es])];
@@ -48,7 +48,9 @@ const Motor = (() => {
         /* palabras que no abren frase: así sabemos cuáles llevan mayúscula de verdad */
         const r = sinPar(f).split(/\s+/); r.forEach((t, i) => { if (i && !/[.!?:…]$/.test(r[i - 1]) && !/^[¿¡«]/.test(t) && limpia(t)) c.medio.add(limpia(t)); });
       }
-      for (const v of u.voc) { trocea(v.de).forEach(t => { c.lex.add(norma(t)); c.medio.add(t); }); trocea(v.es).forEach(t => c.medio.add(t)); }
+      /* formas alemanas tal como se escriben, para buscar palabras que suenan parecido */
+      for (const f of u.fra) trocea(f.de[0]).forEach((t, i) => { if (i && t.length > 2) c.formas.set(norma(t), t); });
+      for (const v of u.voc) { trocea(v.de).forEach(t => { c.lex.add(norma(t)); c.medio.add(t); if (t.length > 2) c.formas.set(norma(t), t); }); trocea(v.es).forEach(t => c.medio.add(t)); }
       for (const h of u.hue) h.ops.forEach(o => trocea(o).forEach(t => c.lex.add(norma(t))));
     }
     return c;
@@ -114,8 +116,10 @@ const Motor = (() => {
         if (ex.dir === 'de-es' && x.split(' ').sort().join(' ') === norma(ex.sol[0]).split(' ').sort().join(' ')) return { ok: true, nota: 'Vale. Lo más natural es:' };
         return { ok: false };
       }
-      case 'esc': return corrigeTexto(c, r, ex.sol);
-      case 'par': case 'guia': case 'hist': return { ok: true };
+      case 'esc': case 'com': return corrigeTexto(c, r, ex.sol);
+      case 'let': return { ok: norma(r.join('')) === norma(ex.pal) };
+      case 'ord': return { ok: r.every((x, i) => x === i + 1) && r.length === ex.orden.length };
+      case 'par': case 'mem': case 'ray': case 'guia': case 'hist': return { ok: true };
       default: return { ok: r === ex.ok };
     }
   }
@@ -143,6 +147,22 @@ const Motor = (() => {
       if (!vistos.has(x[campo])) { vistos.add(x[campo]); elegidos.push(x); }
     }
     return elegidos;
+  }
+  /* Elige una palabra de la frase según `nota` y la separa: [antes, palabra, después]. */
+  function parte(s, nota) {
+    const re = /[^\s.,;:!?»«"„“…]+/g, l = []; let m;
+    while ((m = re.exec(s))) l.push([m.index, m[0], nota(m[0])]);
+    const [i, t] = l.sort((a, b) => b[2] - a[2])[0];
+    return [s.slice(0, i), t, s.slice(i + t.length)];
+  }
+  function lev(a, b) { let p = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const q = [i]; for (let j = 1; j <= b.length; j++) q[j] = Math.min(p[j] + 1, q[j - 1] + 1, p[j - 1] + (a[i - 1] !== b[j - 1])); p = q; } return p[b.length]; }
+  /* Las palabras del curso que más se parecen: [palabra, distancia] */
+  /* Clave de cómo suena, para no enfrentar palabras que se oyen igual (ist / isst, das / dass, seit / seid) */
+  const suena = t => norma(t).replace(/dt/g, 't').replace(/(.)\1/g, '$1').replace(/v/g, 'f').replace(/ä/g, 'e').replace(/ie/g, 'i').replace(/([aeiouöü])h/g, '$1').replace(/([aeiouöü])\1/g, '$1').replace(/d$/, 't').replace(/b$/, 'p').replace(/g$/, 'k');
+  function parecidas(c, t) {
+    const x = norma(t), may = t[0] !== t[0].toLowerCase(), l = [], son = suena(t), lejos = x.length > 11 ? 99 : 4;
+    for (const [k, f] of c.formas) if (k !== x && suena(k) !== son && Math.abs(k.length - x.length) < lejos && (f[0] !== f[0].toLowerCase()) === may) l.push([f, lev(k, x) + (k[0] === x[0] ? 0 : .5) + Math.random() * .4]);
+    return l.sort((a, b) => a[1] - b[1]).slice(0, 4);
   }
   function opciones(bien, mal) { const ops = mezcla([bien, ...mal]); return { ops, ok: ops.indexOf(bien) }; }
   const G = {
@@ -172,38 +192,57 @@ const Motor = (() => {
     hue(h) { return { t: 'hue', a: h.a, b: h.b, es: h.es, de: h.full, ...opciones(h.ops[0], h.ops.slice(1)) }; },
     hab(f) { return { t: 'hab', de: f.de[0], es: f.es, ok: true }; },
     res(r) { return { t: 'res', q: r.q, de: r.ops[0], ...opciones(r.ops[0], r.ops.slice(1)) }; },
+    /* Escucha y toca el dibujo */
+    fot(c, pool, v) { return { ...G.img(c, pool, v), t: 'fot' }; },
+    /* ¿Está bien traducido? Tarjeta que se desliza a un lado u otro */
+    vf(c, pool, v) { const bien = Math.random() < .5, x = bien ? v : ruido(pool, v, 1, 'es')[0]; return { t: 'vf', de: v.de, es: v.es, ve: x.es, ok: bien, w: [v.de] }; },
+    /* Parejas boca abajo */
+    mem(vs) { return { t: 'mem', pares: vs.map(v => [v.de, v.es]), orden: mezcla(vs.flatMap((_, i) => [[0, i], [1, i]])), w: vs.map(v => v.de) }; },
+    /* Monta la palabra letra a letra */
+    let(v) { const pal = v.art ? v.de.slice(4) : v.de; let ch = mezcla([...pal]); for (let k = 0; k < 9 && ch.join('') === pal; k++) ch = mezcla(ch); return { t: 'let', de: v.de, es: v.es, art: v.art, pal, chips: ch, w: [v.de] }; },
+    /* Frase con una palabra que falta: escribirla (com) o reconocerla de oído entre otras parecidas (oih) */
+    com(f) { const [a, t, b] = parte(f.de[0], x => (x.length > 3 ? 2 : 0) + Math.random()); return { t: 'com', a, b, de: f.de[0], es: f.es, sol: [t] }; },
+    oih(c, f) {
+      const cerca = new Map(), [a, t, b] = parte(f.de[0], x => { if (x.length < 3) return -9; const l = parecidas(c, x); cerca.set(x, l); return -(l[0][1] + l[1][1]) / x.length + Math.random() * .3; });
+      return { t: 'oih', a, b, de: f.de[0], es: f.es, ...opciones(t, (cerca.get(t) || parecidas(c, t)).slice(0, 2).map(x => x[0])) };
+    },
+    /* Ordena el diálogo: la primera línea se da hecha */
+    ord(u) { let o = mezcla([1, 2, 3]); if (o[0] === 1 && o[1] === 2) o = [3, 1, 2]; return { t: 'ord', u: u.n, orden: o }; },
     preg(p) { return { t: 'preg', q: p.q, ...opciones(p.ops[0], p.ops.slice(1)) }; }
   };
 
+  const letrable = v => { const p = v.art ? v.de.slice(4) : v.de; return /^[A-Za-zÄÖÜäöüß]{4,10}$/.test(p); };
   /* Crea la lección `li` (0-6) de la unidad `ui`. `veces` = cuántas veces se ha hecho ya: al repetir es más difícil. */
   function leccion(c, ui, li, veces = 0) {
     const u = c.unidades[ui], cerca = c.unidades.slice(Math.max(0, ui - 2), ui + 1).flatMap(x => x.voc);
     const conFoto = c.unidades.slice(0, Math.max(ui + 1, 3)).flatMap(x => x.voc).filter(v => v.em);
     if (li < 3) {
       const vs = u.voc.slice(li * 8, li * 8 + 8), fs = mezcla(u.fra.slice(li * 5, li * 5 + 5)), ex = [];
-      const nueva = (v, i) => veces ? [G.pal, () => G.oye(c, cerca, v), () => G.inv(c, cerca, v)][i % 3](v)
-        : v.em && i % 3 !== 2 ? G.img(c, conFoto, v) : i % 2 ? G.inv(c, u.voc, v) : G.trad(c, u.voc, v);
-      const dirs = veces ? ['es-de', 'oir', 'esc', 'esc', 'oir2'] : ui < 2 ? ['de-es', 'es-de', 'de-es', 'oir', 'es-de'] : ['de-es', 'es-de', 'oir', 'es-de', 'esc'];
-      const hazF = i => dirs[i] === 'esc' ? G.esc(fs[i], 'es-de') : dirs[i] === 'oir2' ? G.esc(fs[i], 'oir') : G.ban(c, u, fs[i], dirs[i]);
+      const nueva = (v, i) => veces ? [G.pal, () => G.oye(c, cerca, v), () => letrable(v) ? G.let(v) : G.inv(c, cerca, v)][i % 3](v)
+        : v.em && i % 3 !== 2 ? (i % 2 ? G.fot : G.img)(c, conFoto, v) : i % 2 ? G.inv(c, u.voc, v) : G.trad(c, u.voc, v);
+      const dirs = veces ? ['es-de', 'oir', 'com', 'esc', 'oir2'] : ui < 2 ? ['de-es', 'es-de', 'oih', 'oir', 'es-de'] : [['de-es', 'es-de', 'oih', 'com', 'esc'], ['de-es', 'oih', 'es-de', 'oir', 'com'], ['oih', 'de-es', 'com', 'es-de', 'esc']][li];
+      const hazF = i => dirs[i] === 'esc' ? G.esc(fs[i], 'es-de') : dirs[i] === 'oir2' ? G.esc(fs[i], 'oir') : dirs[i] === 'com' ? G.com(fs[i]) : dirs[i] === 'oih' ? G.oih(c, fs[i]) : G.ban(c, u, fs[i], dirs[i]);
       vs.slice(0, 4).forEach((v, i) => ex.push(nueva(v, i)));
-      ex.push(G.par(c, vs.slice(0, 4)), hazF(0));
+      ex.push(G.par(c, vs.slice(0, 4)), hazF(0), G.vf(c, vs, vs[azar(4)]));
       vs.slice(4).forEach((v, i) => ex.push(nueva(v, i + 4)));
       ex.push(hazF(1));
       const nom = vs.filter(v => v.art); if (nom.length) ex.push(G.art(nom[azar(nom.length)]));
-      ex.push(G.par(c, saca(vs, 5), true), hazF(2), hazF(3), hazF(4));
+      const cor = vs.filter(letrable); if (cor.length) ex.push(G.let(cor[azar(cor.length)]));
+      ex.push(hazF(2), li === 1 ? G.mem(saca(vs, 4)) : G.par(c, saca(vs, 5), true), hazF(3), G.vf(c, vs, vs[4 + azar(4)]), hazF(4));
       return ex;
     }
     if (li === 3) {
       const hs = mezcla(u.hue), fs = saca(u.fra.slice(5), 3), ex = veces ? [] : [{ t: 'guia', u: ui }];
-      hs.forEach((h, i) => { ex.push(G.hue(h)); if (i % 3 === 2 && fs.length) { const f = fs.pop(); ex.push(veces ? G.esc(f, 'es-de') : G.ban(c, u, f, 'es-de')); } });
+      hs.forEach((h, i) => { ex.push(G.hue(h)); if (i % 3 === 2 && fs.length) { const f = fs.pop(); ex.push(veces ? G.esc(f, 'es-de') : fs.length === 1 ? G.com(f) : G.ban(c, u, f, 'es-de')); } });
       return ex;
     }
     if (li === 4) {
       const fs = mezcla(u.fra), vs = mezcla(u.voc);
-      return [G.oye(c, u.voc, vs[0]), G.ban(c, u, fs[0], 'oir'), G.hab(fs[1]), G.par(c, vs.slice(1, 6), true), G.ban(c, u, fs[2], 'oir'), G.hab(fs[3]), G.esc(fs[4], 'oir'),
-        G.oye(c, u.voc, vs[6]), G.hab(fs[5]), G.ban(c, u, fs[6], 'oir'), G.esc(fs[7], 'oir'), G.hab(fs[8]), G.esc(fs[9], 'oir')];
+      const foto = u.voc.find(v => v.em && v !== vs[0]);
+      return [G.oye(c, u.voc, vs[0]), G.oih(c, fs[0]), G.hab(fs[1]), G.par(c, vs.slice(1, 6), true), G.ban(c, u, fs[2], 'oir'), G.hab(fs[3]), foto ? G.fot(c, conFoto, foto) : G.oye(c, u.voc, vs[7]), G.oih(c, fs[4]),
+        G.esc(fs[10], 'oir'), G.hab(fs[5]), G.oih(c, fs[6]), G.ban(c, u, fs[7], 'oir'), G.hab(fs[8]), G.esc(fs[9], 'oir')];
     }
-    if (li === 5) return [{ t: 'hist', u: ui }, ...u.dia.preg.map(G.preg), ...mezcla(u.res).map(G.res)];
+    if (li === 5) return [{ t: 'hist', u: ui }, G.ord(u), ...u.dia.preg.map(G.preg), ...mezcla(u.res).map(G.res)];
     return examen(c, [ui]);
   }
   function examen(c, uis) {
@@ -213,23 +252,29 @@ const Motor = (() => {
     return mezcla([
       ...reparte(5, 'hue').map(([, h]) => G.hue(h)), ...reparte(2, 'res').map(([, r]) => G.res(r)),
       ...vs.map(([u, v], i) => i < 2 ? G.pal(v) : i < 4 ? G.trad(c, u.voc, v) : G.oye(c, u.voc, v)),
-      ...fs.map(([u, f], i) => i < 3 ? G.ban(c, u, f, 'es-de') : i < 5 ? G.esc(f, 'es-de') : i < 7 ? G.esc(f, 'oir') : G.ban(c, u, f, 'oir'))
+      ...fs.map(([u, f], i) => i < 2 ? G.ban(c, u, f, 'es-de') : i < 3 ? G.com(f) : i < 5 ? G.esc(f, 'es-de') : i < 7 ? G.esc(f, 'oir') : G.oih(c, f))
     ]);
   }
+  const S1 = v => v.de.length % 2;
   function repasaPalabras(c, claves) {
     const vs = claves.map(k => c.pal.get(k)).filter(Boolean), todo = [...c.pal.values()], ex = [];
-    vs.forEach((v, i) => { const pool = todo.filter(x => Math.abs(x.u - v.u) < 4); ex.push([() => G.trad(c, pool, v), () => G.inv(c, pool, v), () => G.pal(v), () => G.oye(c, pool, v)][i % 4]()); });
+    vs.forEach((v, i) => { const pool = todo.filter(x => Math.abs(x.u - v.u) < 4); ex.push([() => G.trad(c, pool, v), () => G.inv(c, pool, v), () => letrable(v) && S1(v) ? G.let(v) : G.pal(v), () => G.oye(c, pool, v), () => G.vf(c, pool, v)][i % 5]()); });
     if (vs.length >= 5) ex.push(G.par(c, vs.slice(0, 5), true));
     return ex;
   }
   /* Entrenamientos sueltos sobre las unidades ya empezadas. */
   function entreno(c, modo, uis) {
     const us = uis.map(i => c.unidades[i]), fs = saca(us.flatMap(u => u.fra.map(f => [u, f])), 10);
-    if (modo === 'oir') return fs.map(([u, f], i) => i % 2 ? G.esc(f, 'oir') : G.ban(c, u, f, 'oir'));
+    if (modo === 'oir') return fs.map(([u, f], i) => i % 3 === 0 ? G.oih(c, f) : i % 3 === 1 ? G.ban(c, u, f, 'oir') : G.esc(f, 'oir'));
+    /* Relámpago: parejas contra el reloj. Memoria: tres tableros. Sin dos palabras con la misma traducción. */
+    if (modo === 'rayo' || modo === 'mem') {
+      const es = new Set(), l = mezcla(us.flatMap(u => u.voc)).filter(v => !es.has(v.es) && es.add(v.es));
+      return modo === 'rayo' ? [{ t: 'ray', seg: 60, pares: l.slice(0, 60).map(v => [v.de, v.es]) }] : [0, 1, 2].map(i => G.mem(l.slice(i * 6, i * 6 + 6)));
+    }
     if (modo === 'hablar') return fs.map(([, f]) => G.hab(f));
     if (modo === 'gram') return saca(us.flatMap(u => u.hue), 14).map(G.hue);
     if (modo === 'art') return saca(us.flatMap(u => u.voc).filter(v => v.art), 20).map(G.art);
-    return fs.map(([, f]) => G.esc(f, 'es-de'));
+    return fs.map(([, f], i) => i % 3 ? G.esc(f, 'es-de') : G.com(f));
   }
 
   /* ---------- Progreso ---------- */
@@ -237,7 +282,7 @@ const Motor = (() => {
   const dia = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   const numDia = s => { const [a, m, d] = s.split('-').map(Number); return Math.round(Date.UTC(a, m - 1, d) / 864e5); };
   const deNum = n => new Date(n * 864e5).toISOString().slice(0, 10);
-  const nuevo = () => ({ v: 1, ep: 0, perfil: null, aj: { suizo: true, hablar: true, sonido: true, mod: 0 }, lec: {}, pal: {}, dias: {}, err: { mod: 0, l: [] } });
+  const nuevo = () => ({ v: 1, ep: 0, perfil: null, aj: { suizo: true, hablar: true, sonido: true, mod: 0 }, lec: {}, pal: {}, dias: {}, err: { mod: 0, l: [] }, cof: {}, arm: {}, tra: { mod: 0 }, mis: { d: '', c: {} } });
   /* Palabra repasada: [caja, díaDeRepaso, últimoDía]. Acertar la aleja; fallar la acerca. */
   function repasa(S, clave, bien, hoy) {
     const p = S.pal[clave] || [0, 0, 0];
@@ -263,12 +308,32 @@ const Motor = (() => {
   /* Primera lección pendiente en todo el curso: [unidad, lección] o null si está acabado. */
   function siguiente(c, S) { for (const u of c.unidades) { const i = hechas(S, u.id).findIndex(n => !n); if (i >= 0) return [u.n, i]; } return null; }
 
+  /* Edelweiss: no se guarda el saldo, se calcula. Así nunca se duplica al juntar dos dispositivos. */
+  const PRECIO = 5;
+  function flores(c, S, precios) {
+    const lec = c.unidades.reduce((t, u) => t + hechas(S, u.id).filter(n => n).length, 0) * PRECIO, cof = Object.values(S.cof).reduce((t, n) => t + n, 0);
+    return Math.max(0, lec + cof - Object.keys(S.arm).reduce((t, k) => t + (precios[k] || 0), 0));
+  }
+  /* Tres misiones al día. La fecha decide cuáles, así son las mismas en todos los dispositivos. */
+  const MISIONES = [['lec', 'Termina 2 lecciones', 2, 'camino'], ['seg', 'Estudia 10 minutos', 10, 'crono'], ['oido', 'Acierta 8 ejercicios de oído', 8, 'oir'], ['combo', 'Encadena 10 aciertos seguidos', 10, 'llama'], ['perf', 'Termina una lección sin fallos', 1, 'diana'], ['rep', 'Haz un repaso o un entrenamiento', 1, 'repasar'], ['esc', 'Escribe bien 5 frases o palabras', 5, 'lapiz'], ['hab', 'Di 4 frases en voz alta', 4, 'mic']];
+  function misiones(S, d) {
+    const n = numDia(d), l = MISIONES.filter(m => m[0] !== 'hab' || S.aj.hablar), x = S.dias[d] || [0, 0, 0], c = S.mis.d === d ? S.mis.c : {};
+    const i = n % l.length, j = (i + 1 + (n * 7 >>> 2) % (l.length - 1)) % l.length;
+    return [['xp', `Consigue ${S.perfil ? S.perfil.meta : 40} XP`, S.perfil ? S.perfil.meta : 40, 'rayo'], l[i], l[j]].map(([k, t, meta, ico]) => {
+      const va = Math.min(meta, k === 'xp' ? x[0] : k === 'lec' ? x[1] : k === 'seg' ? Math.floor(x[2] / 60) : c[k] || 0);
+      return { k, t, meta, ico, va, lista: va >= meta, id: 'm:' + d + ':' + k, cobrada: !!S.cof['m:' + d + ':' + k] };
+    });
+  }
+  function cuentaMision(S, d, k, n, max) { if (S.mis.d !== d) S.mis = { d, c: {} }; S.mis.c[k] = max ? Math.max(S.mis.c[k] || 0, n) : (S.mis.c[k] || 0) + n; }
+
   /* Une dos copias del progreso sin perder nada, para cuando se usan móvil y ordenador. */
   function fusiona(a, b) {
     if (!a) return b; if (!b) return a;
     if ((a.ep || 0) !== (b.ep || 0)) return (a.ep || 0) > (b.ep || 0) ? a : b;
     const r = nuevo(), ult = (x, y) => !x ? y : !y ? x : (y.mod || 0) > (x.mod || 0) ? y : x;
-    r.ep = a.ep || 0; r.perfil = ult(a.perfil, b.perfil); r.aj = ult(a.aj, b.aj); r.err = ult(a.err, b.err);
+    r.ep = a.ep || 0; r.perfil = ult(a.perfil, b.perfil); r.aj = ult(a.aj, b.aj); r.err = ult(a.err, b.err); r.tra = ult(a.tra, b.tra) || r.tra;
+    for (const k of ['cof', 'arm']) for (const x of [a[k], b[k]]) for (const [n, v] of Object.entries(x || {}).sort()) r[k][n] = Math.max(r[k][n] || 0, +v || 0);
+    { const x = a.mis || r.mis, y = b.mis || r.mis, m = x.d >= y.d ? x : y; r.mis = { d: m.d, c: { ...m.c } }; if (x.d === y.d) for (const k of Object.keys(y.c).sort()) r.mis.c[k] = Math.max(x.c[k] || 0, y.c[k] || 0); }
     for (const k of unicos([...Object.keys(a.lec), ...Object.keys(b.lec)]).sort()) { const x = hechas(a, k), y = hechas(b, k); r.lec[k] = x.map((n, i) => Math.max(n, y[i])); }
     for (const k of unicos([...Object.keys(a.pal), ...Object.keys(b.pal)]).sort()) { const x = a.pal[k], y = b.pal[k]; r.pal[k] = !x ? y : !y ? x : y[2] > x[2] || (y[2] === x[2] && y[0] > x[0]) ? y : x; }
     for (const k of unicos([...Object.keys(a.dias), ...Object.keys(b.dias)]).sort()) { const x = a.dias[k] || [0, 0, 0], y = b.dias[k] || [0, 0, 0]; r.dias[k] = x.map((n, i) => Math.max(n, y[i])); }
@@ -279,25 +344,33 @@ const Motor = (() => {
     const obj = x => x && typeof x === 'object' && !Array.isArray(x);
     const nums = (x, n) => Array.isArray(x) && x.length === n && x.every(Number.isFinite);
     if (!obj(o) || o.v !== 1 || !obj(o.perfil) || typeof o.perfil.nombre !== 'string' || !obj(o.lec) || !obj(o.pal) || !obj(o.dias)) return false;
+    for (const k of ['cof', 'arm', 'tra', 'mis']) if (o[k] !== undefined && !obj(o[k])) return false;
+    if (o.mis && (typeof o.mis.d !== 'string' || !obj(o.mis.c) || !Object.values(o.mis.c).every(Number.isFinite))) return false;
     return Object.values(o.lec).every(x => nums(x, 7)) && Object.values(o.pal).every(x => nums(x, 3)) && Object.values(o.dias).every(x => nums(x, 3));
   }
 
-  /* Todos los textos que necesitan voz, por unidad. Lo usa herramientas/ para grabar. */
+  /* Cada frase la dice siempre el mismo personaje: así la cara que se ve coincide con la voz que suena. */
+  const GENTE = ['Anna', 'Lukas', 'Sara', 'Luis', 'Frau Keller', 'Herr Meier'];
+  function quien(t) { let h = 7; for (const x of t) h = (h * 31 + x.codePointAt(0)) >>> 0; return GENTE[((h ^ h >>> 9) >>> 0) % 6]; }
+  /* Lo que dice Murmel. La clave empieza por «!». */
+  const ANIMOS = { bien: ['Super!', 'Genau!', 'Sehr gut!', 'Toll!', 'Perfekt!', 'Richtig!'], racha: ['Weiter so!', 'Wahnsinn!', 'Du bist spitze!'], mal: ['Fast!', 'Noch einmal!', 'Kein Problem!'], hola: ['Hallo!', 'Grüezi!', 'Los geht’s!', 'Juhu!'], fin: ['Geschafft!', 'Bis bald!', 'Gute Nacht!'] };
+
+  /* Todos los textos que necesitan voz, por unidad y al final los de Murmel. Lo usa herramientas/ para grabar. */
   function textosVoz(c) {
     const vistos = new Set();
     return c.unidades.map(u => {
-      const l = [], pon = (clave, de, voz) => { if (!vistos.has(clave)) { vistos.add(clave); l.push([clave, de, voz || '']); } };
+      const l = [], pon = (clave, de, voz) => { if (!vistos.has(clave)) { vistos.add(clave); l.push([clave, de, voz || quien(de)]); } };
       u.dia.lineas.forEach(d => pon(d.quien + ':' + d.de, d.de, d.quien));
       u.voc.forEach(v => pon(v.de, v.de));
       u.fra.forEach(f => f.de.forEach(d => pon(d, d)));
       u.hue.forEach(h => pon(h.full, h.full));
       u.res.forEach(r => { pon(r.q, r.q); pon(r.ops[0], r.ops[0]); });
       u.guia.filter(g => g[0] === '>').forEach(g => { const d = g.slice(1).split('=')[0].trim(); pon(d, d); });
-      u.fra.forEach(f => f.de.forEach(d => trocea(d).forEach(t => pon('~' + t.toLowerCase(), t))));
+      u.fra.forEach(f => f.de.forEach(d => trocea(d).forEach(t => pon('~' + t.toLowerCase(), t, 'Murmel'))));
       return l;
-    });
+    }).concat([Object.values(ANIMOS).flat().map(t => ['!' + t, t, 'Marmota'])]);
   }
 
-  return { NIVELES, LECCIONES, lee, trocea, norma, fichas, corrige, corrigeTexto, corrigeVoz, leccion, examen, repasaPalabras, entreno, dia, numDia, deNum, nuevo, repasa, pendientes, racha, xpTotal, hechas, completa, siguiente, fusiona, valida, textosVoz, mezcla };
+  return { NIVELES, LECCIONES, lee, trocea, norma, fichas, corrige, corrigeTexto, corrigeVoz, leccion, examen, repasaPalabras, entreno, dia, numDia, deNum, nuevo, repasa, pendientes, racha, xpTotal, hechas, completa, siguiente, fusiona, valida, textosVoz, mezcla, parecidas, quien, GENTE, ANIMOS, flores, misiones, cuentaMision };
 })();
 if (typeof module !== 'undefined') module.exports = Motor;

@@ -26,11 +26,13 @@ const todas = c.unidades.flatMap(u => u.voc.map(v => v.de)), dup = todas.filter(
 if (dup.length) console.log('Palabras en más de una unidad:', dup.join(', '));
 
 /* Cada ejercicio generado se tiene que poder acertar, y su respuesta correcta ser única */
-let n = 0;
+let n = 0; const tipos = {};
 const resuelve = ex => {
   switch (ex.t) {
     case 'ban': { const q = ex.chips.slice(), r = []; for (const t of M.fichas(c, ex.sol[0])) { const i = q.indexOf(t); assert(i >= 0, 'falta ficha ' + t + ' en ' + ex.de); r.push(q.splice(i, 1)[0]); } return r; }
-    case 'esc': return ex.sol[0];
+    case 'esc': case 'com': return ex.sol[0];
+    case 'let': { const q = ex.chips.slice(); return [...ex.pal].map(x => { const i = q.indexOf(x); assert(i >= 0); return q.splice(i, 1)[0]; }); }
+    case 'ord': return [1, 2, 3];
     default: return ex.ok;
   }
 };
@@ -39,10 +41,14 @@ for (let vuelta = 0; vuelta < 6; vuelta++) for (const u of c.unidades) for (let 
   for (const ex of l) {
     n++; assert(M.corrige(c, ex, resuelve(ex)).ok, JSON.stringify(ex));
     if (ex.ops) { const o = ex.ops.map(x => x.de || x); assert.equal(new Set(o).size, o.length, JSON.stringify(ex)); assert(ex.ok >= 0 && (ex.t === 'preg' || o.length >= 3), JSON.stringify(ex)); assert(!M.corrige(c, ex, (ex.ok + 1) % o.length).ok); }
+    if (ex.t === 'vf') { assert(!M.corrige(c, ex, !ex.ok).ok); assert.equal(ex.ve === ex.es, ex.ok); }
+    if (ex.a !== undefined) assert.equal(ex.a + (ex.sol ? ex.sol[0] : ex.ops[ex.ok]) + ex.b, ex.de);
+    if (ex.t === 'ord') assert.notDeepEqual(ex.orden, [1, 2, 3]);
+    tipos[ex.t] = (tipos[ex.t] || 0) + 1;
     assert.deepEqual(JSON.parse(JSON.stringify(ex)), ex);
   }
 }
-for (const m of ['oir', 'hablar', 'gram', 'art', 'escribir']) for (const ex of M.entreno(c, m, [0, 1, 2])) assert(M.corrige(c, ex, resuelve(ex)).ok);
+for (const m of ['oir', 'hablar', 'gram', 'art', 'escribir', 'rayo', 'mem']) for (const ex of M.entreno(c, m, [0, 1, 2])) assert(M.corrige(c, ex, resuelve(ex)).ok);
 assert.equal(M.examen(c, [0]).length, 20); assert.equal(M.examen(c, [...Array(12).keys()]).length, 20);
 assert(M.repasaPalabras(c, c.unidades[3].voc.slice(0, 12).map(v => v.de)).length === 13);
 
@@ -73,6 +79,22 @@ const borrado = M.nuevo(); borrado.ep = 1; assert.equal(M.fusiona(f, borrado), b
 assert(M.valida(f)); assert(!M.valida({ v: 1 })); assert(!M.valida(null)); assert(!M.valida({ ...f, lec: { a: 'x' } }));
 assert.deepEqual(M.siguiente(c, a), [0, 1]);
 
-const voz = M.textosVoz(c); console.log(n + ' ejercicios comprobados ·', c.pal.size, 'palabras ·', voz.flat().length, 'audios');
+/* Misiones, cofres y monedas */
+const Z = M.nuevo(); Z.perfil = { nombre: 'Z', meta: 40, mod: 1 }; for (let k = 0; k < 400; k++) { const l = M.misiones(Z, M.deNum(h + k)); assert.equal(new Set(l.map(x => x.k)).size, 3); }
+M.cuentaMision(Z, '2026-12-30', 'oido', 3); M.cuentaMision(Z, '2026-12-30', 'oido', 2); M.cuentaMision(Z, '2026-12-30', 'combo', 7, true); M.cuentaMision(Z, '2026-12-30', 'combo', 4, true); assert.deepEqual(Z.mis.c, { oido: 5, combo: 7 });
+Z.lec['a1-01'] = [1, 3, 0, 0, 0, 0, 0]; Z.cof['c:a1-01'] = 25; assert.equal(M.flores(c, Z, {}), 35); Z.arm.lana = 1; assert.equal(M.flores(c, Z, { lana: 30 }), 5);
+assert.deepEqual(M.fusiona(Z, Z), M.fusiona(M.fusiona(Z, Z), Z)); assert.equal(M.flores(c, M.fusiona(Z, Z), { lana: 30 }), 5);
+const vieja = M.nuevo(); for (const k of ['cof', 'arm', 'tra', 'mis']) delete vieja[k]; vieja.perfil = { nombre: 'V' }; assert(M.valida(vieja)); assert.deepEqual(M.fusiona(vieja, vieja).cof, {}); assert.deepEqual(M.fusiona(vieja, Z).cof, Z.cof);
+for (const g of M.GENTE) assert(M.textosVoz(c).flat().filter(x => x[2] === g).length > 250);
+
+const voz = M.textosVoz(c); console.log(Object.entries(tipos).map(x => x.join(' ')).join(' · ')); console.log(n + ' ejercicios comprobados ·', c.pal.size, 'palabras ·', voz.flat().length, 'audios');
+/* Cada texto tiene su audio, y cada audio empieza donde dice el índice */
+{
+  const fs = require('fs'), path = require('path'), dir = path.join(__dirname, '../audio'), mp3 = {}; global.window = global.window || {}; require('../audio/indice.js');
+  for (const [k] of voz.flat()) {
+    const a = window.AUDIO[k]; if (!a) { fallos.push('sin audio: ' + k); continue; }
+    const f = mp3[a[0]] ||= fs.readFileSync(path.join(dir, `u${String(a[0]).padStart(2, '0')}.mp3`)); if (a[1] + a[2] > f.length || f[a[1]] !== 0xff) fallos.push('audio mal cortado: ' + k);
+  }
+}
 if (fallos.length) { console.log(fallos.join('\n')); process.exit(1); }
 console.log('Todo correcto');

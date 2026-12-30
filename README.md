@@ -2,6 +2,8 @@
 
 Aplicación web para aprender alemán desde cero hasta la base de B1, explicada en español y pensada para vivir en Suiza. 36 unidades, 252 lecciones, audio, dictados, pronunciación, historias, exámenes y repaso espaciado. Sin vidas, anuncios ni límites.
 
+Veinte tipos de ejercicio más dos juegos (Relámpago y Memoria), siete personajes con voz propia que mueven la boca al hablar, misiones diarias, racha, cofres y un armario para vestir a Murmel. Con «reducir movimiento» activado en el sistema, las animaciones se apagan.
+
 ## Abrirla
 
 Necesita un servidor web (los navegadores no dejan leer el audio abriendo el archivo con doble clic):
@@ -22,6 +24,7 @@ Y después `http://localhost:8000`. También funciona en cualquier alojamiento e
 | `app.js` | Pantallas, audio, micrófono y guardado |
 | `motor.js` | Lee el curso, crea los ejercicios, corrige y programa los repasos |
 | `dibujos.js` | Marmota, personajes, paisajes e iconos en SVG |
+| `anima.js`, `anima.css` | Gestos, bocas al ritmo de la voz, efectos de sonido y transiciones |
 | `curso/a1.js`, `a2.js`, `b1.js` | Todo el contenido |
 | `audio/` | Un MP3 por unidad e `indice.js`, que dice en qué byte empieza cada frase |
 | `herramientas/` | Generación del audio |
@@ -55,6 +58,12 @@ node pruebas/navegador.js
 
 La primera valida el curso, el motor y que no falte ningún audio. La segunda recorre la aplicación con Playwright.
 
+## Cambiar o añadir algo
+
+- Un tipo de ejercicio: se crea y se corrige en `motor.js` y se dibuja en `EJ`, dentro de `app.js`.
+- Un gesto: la animación va en `anima.css` como `[data-acto=nombre]`, su duración en `DURA`, dentro de `anima.js`.
+- Ropa para Murmel: una línea en `ROPA`, dentro de `dibujos.js`.
+
 ## Regenerar el audio
 
-Hace falta si cambias un texto en alemán. Las instrucciones están al principio de `herramientas/grabar.py`. La voz es Thorsten, de Piper, con licencia CC0.
+Hace falta si cambias un texto en alemán. Las instrucciones están al principio de `herramientas/grabar.py`. Las voces son de Supertonic 3 (Supertone), una fija por personaje; cada toma se comprueba con reconocimiento de voz y se repite si no se entiende.
