@@ -10,7 +10,7 @@ Necesita un servidor web (los navegadores no dejan leer el audio abriendo el arc
 python3 -m http.server 8000
 ```
 
-Y después `http://localhost:8000`. También funciona en cualquier alojamiento estático, sin compilar nada. En GitHub Pages: Settings → Pages → Deploy from a branch → carpeta `/ (root)`.
+Y después `http://localhost:8000`. También funciona en cualquier alojamiento estático, sin compilar nada. En GitHub Pages la publica `.github/workflows/pages.yml` en cada subida (Settings → Pages → Source: GitHub Actions).
 
 **Dónde se guarda el progreso.** Publicada como artifact de Claude, en la cuenta de Claude de cada persona, de forma privada. En cualquier otro sitio, en el navegador; desde Perfil se puede exportar e importar una copia.
 
@@ -26,7 +26,6 @@ Y después `http://localhost:8000`. También funciona en cualquier alojamiento e
 | `audio/` | Un MP3 por unidad e `indice.js`, que dice en qué byte empieza cada frase |
 | `herramientas/` | Generación del audio |
 | `pruebas/` | Comprobaciones automáticas |
-| `.nojekyll` | Hace que GitHub Pages sirva los archivos tal cual |
 
 ## Formato del curso
 
